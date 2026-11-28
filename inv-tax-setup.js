@@ -592,8 +592,10 @@ document.addEventListener('input', (e) => {
 
     formatInvTaxTypedPrice(priceParagraph);
 
-    /* The total follows the parts of the payment, so it is written again while they are typed */
-    if (priceParagraph.classList.contains('inv_tax_part_payment_price_p_class')) {
+    /* Keep the automatic total in sync for every editable amount, including rows restored
+       from a saved invoice after this script has already loaded. */
+    if (priceParagraph.classList.contains('inv_tax_part_payment_price_p_class') ||
+        priceParagraph.classList.contains('inv_rest_payment_or_deposit_number_p_class')) {
         updateAutomaticTotalPrice();
     }
 });
@@ -640,17 +642,8 @@ function showOverlay(clickedInputDropdownIdName) {
 
     // Reset selection order when opening dropdown
     if (clickedInputDropdownIdName === 'import_supabase_inv_comp_indo_data_names_dropdown') {
-        inv_comp_indo_selectionOrder = [];
-
-        // Clear all order indicators
-        const container = document.getElementById("all_supabase_stored_inv_comp_indo_data_names_for_importing_data_div");
-        if (container) {
-            container.querySelectorAll('.order-indicator').forEach(indicator => indicator.remove());
-            container.querySelectorAll('h3').forEach(h3 => {
-                h3.removeAttribute('data-order');
-                h3.style.position = '';
-            });
-        }
+        resetInvCompIndoImportSelection();
+        highlightExistingInvCompIndoInvoices();
     }
 
 
@@ -675,6 +668,11 @@ function hideOverlay() {
     let visibleDropdown_1 = document.querySelector('.searchable_names_dropdown_class.show');
     if (visibleDropdown_1) {
         visibleDropdown_1.classList.remove('show'); // Remove 'show' class to hide dropdown
+
+        // Closing the invoice-company importer cancels its pending selection.
+        if (visibleDropdown_1.id === 'import_supabase_inv_comp_indo_data_names_dropdown') {
+            resetInvCompIndoImportSelection();
+        }
     }
 
 
@@ -788,12 +786,96 @@ searchBarInputElements.forEach(input => {
 
 
 
+/* Event wiring belongs to the live page only and must not be written into saved invoice HTML. */
+const configuredGuestNameSpans = new WeakSet();
+
+
+/* The guest label must stay fixed while the value next to it remains a normal editable field. */
+function configureGuestNameSpan(guestNameParagraph) {
+    /* A contenteditable child inside a contenteditable="false" parent is not reliably editable
+       in Chromium. The paragraph is therefore ordinary text; only the value span is an editor. */
+    guestNameParagraph.removeAttribute('contenteditable');
+    guestNameParagraph.style.cursor = 'default';
+
+    const guestNameSpan = guestNameParagraph.querySelector('span:not(.invoice_company_guest_label_span_class)');
+    if (!guestNameSpan) return;
+
+    let guestLabelSpan = guestNameParagraph.querySelector('.invoice_company_guest_label_span_class');
+    if (!guestLabelSpan) {
+        const labelTextNodes = Array.from(guestNameParagraph.childNodes)
+            .filter(node => node.nodeType === Node.TEXT_NODE);
+        const labelText = labelTextNodes.map(node => node.textContent).join('').trim() || 'GUEST BY:';
+
+        guestLabelSpan = document.createElement('span');
+        guestLabelSpan.className = 'invoice_company_guest_label_span_class';
+        guestLabelSpan.textContent = `${labelText} `;
+        guestNameParagraph.insertBefore(guestLabelSpan, guestNameSpan);
+        labelTextNodes.forEach(node => node.remove());
+    }
+
+    guestLabelSpan.setAttribute('contenteditable', 'false');
+    guestLabelSpan.style.userSelect = 'none';
+    guestLabelSpan.style.pointerEvents = 'none';
+    guestLabelSpan.style.cursor = 'default';
+
+    guestNameSpan.classList.add('invoice_company_guest_value_span_class');
+    guestNameSpan.setAttribute('contenteditable', 'true');
+    guestNameSpan.tabIndex = 0;
+    guestNameSpan.style.userSelect = 'text';
+    guestNameSpan.style.cursor = 'text';
+    guestNameSpan.style.textTransform = 'uppercase';
+
+    const uppercaseGuestName = () => {
+        const guestName = guestNameSpan.textContent;
+        const uppercaseGuestName = guestName.toUpperCase();
+        if (guestName === uppercaseGuestName) return;
+
+        const selection = window.getSelection();
+        let caretOffset = null;
+        if (selection && selection.rangeCount > 0 && guestNameSpan.contains(selection.anchorNode)) {
+            const textBeforeCaret = selection.getRangeAt(0).cloneRange();
+            textBeforeCaret.selectNodeContents(guestNameSpan);
+            textBeforeCaret.setEnd(selection.anchorNode, selection.anchorOffset);
+            caretOffset = textBeforeCaret.toString().length;
+        }
+
+        guestNameSpan.textContent = uppercaseGuestName;
+
+        if (caretOffset === null || !guestNameSpan.firstChild) return;
+        const caretRange = document.createRange();
+        caretRange.setStart(guestNameSpan.firstChild, Math.min(caretOffset, guestNameSpan.firstChild.length));
+        caretRange.collapse(true);
+        selection.removeAllRanges();
+        selection.addRange(caretRange);
+    };
+
+    uppercaseGuestName();
+
+    if (configuredGuestNameSpans.has(guestNameSpan)) return;
+    configuredGuestNameSpans.add(guestNameSpan);
+    guestNameSpan.addEventListener('input', uppercaseGuestName);
+    guestNameSpan.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') e.preventDefault();
+    });
+}
+
+
+/* The initial, unsaved invoice has the same behaviour as imported invoices. */
+document.querySelectorAll('.invoice_company_guest_name_div_class > p:first-child')
+    .forEach(configureGuestNameSpan);
+
+
 /* Function to make all elements innerText editable */
 makeDivContentEditable = function () {
     const parentDiv = document.getElementById('whole_invoice_company_section_id');
     const childElements = parentDiv.querySelectorAll("p, pre");
 
     childElements.forEach(element => {
+        if (element.matches('.invoice_company_guest_name_div_class > p:first-child')) {
+            configureGuestNameSpan(element);
+            return;
+        }
+
         element.setAttribute('contenteditable', true);
 
         element.addEventListener("focus", () => {
@@ -1070,8 +1152,96 @@ const printLatestFullMonthName = () => {
 // Global variable to track selection order
 let inv_comp_indo_selectionOrder = [];
 
+/* Only invoice rows count here; the payment/total rows share the row class but must not affect
+   the number displayed beside the next invoices selected for import. */
+function getInvCompIndoInvoiceRowCount() {
+    const mainTableDiv = document.getElementById('invoice_company_main_table_div_id');
+    return mainTableDiv
+        ? mainTableDiv.querySelectorAll('.invoice_company_row_div_class:not(.last_invoice_company_row_div_class)').length
+        : 0;
+}
+
+
+/* The source name is saved on newly imported rows. Older saved invoices do not have it, so their
+   invoice number is also kept as a fallback match for the name shown in the import list. */
+function getExistingInvCompIndoInvoiceKeys() {
+    const mainTableDiv = document.getElementById('invoice_company_main_table_div_id');
+    const rows = mainTableDiv
+        ? mainTableDiv.querySelectorAll('.invoice_company_row_div_class:not(.last_invoice_company_row_div_class)')
+        : [];
+    const sourceNames = new Set();
+    const invoiceNumbers = new Set();
+
+    rows.forEach(row => {
+        if (row.dataset.invCompSourceName) sourceNames.add(row.dataset.invCompSourceName);
+
+        const invoiceNumber = getInvCompIndoInvoiceNumberKey(
+            row.querySelector('.inv_tax_number_p_class')?.textContent
+        );
+        if (invoiceNumber) invoiceNumbers.add(invoiceNumber);
+    });
+
+    return { sourceNames, invoiceNumbers };
+}
+
+
+function getInvCompIndoInvoiceNumberKey(value) {
+    const invoiceNumberMatch = String(value || '').match(/\d[\d/-]*/);
+    return invoiceNumberMatch ? invoiceNumberMatch[0] : '';
+}
+
+
+function updateInvCompIndoExistingInvoiceHighlight(nameElement, existingKeys = getExistingInvCompIndoInvoiceKeys()) {
+    const sourceName = nameElement.getAttribute('data-original-name') || '';
+    const sourceNameKey = encodeURIComponent(sourceName);
+    const invoiceNumber = getInvCompIndoInvoiceNumberKey(sourceName);
+    const isAlreadyImported = existingKeys.sourceNames.has(sourceNameKey) ||
+        (invoiceNumber && existingKeys.invoiceNumbers.has(invoiceNumber));
+
+    nameElement.dataset.invCompAlreadyImported = String(Boolean(isAlreadyImported));
+    nameElement.setAttribute('aria-disabled', String(Boolean(isAlreadyImported)));
+    nameElement.style.backgroundColor = isAlreadyImported ? '#f57c00' : 'white';
+    nameElement.style.color = isAlreadyImported ? 'white' : 'black';
+    nameElement.style.cursor = isAlreadyImported ? 'not-allowed' : '';
+    nameElement.style.pointerEvents = isAlreadyImported ? 'none' : '';
+}
+
+
+function highlightExistingInvCompIndoInvoices() {
+    if (typeof invCompIndoNamesLoader === 'undefined') return;
+
+    const existingKeys = getExistingInvCompIndoInvoiceKeys();
+    invCompIndoNamesLoader.getAllNameElements().forEach(nameElement => {
+        updateInvCompIndoExistingInvoiceHighlight(nameElement, existingKeys);
+    });
+}
+
+
+/* Remove every pending importer choice, including a name hidden by a search filter. */
+function resetInvCompIndoImportSelection() {
+    inv_comp_indo_selectionOrder = [];
+
+    if (typeof invCompIndoNamesLoader !== 'undefined') {
+        invCompIndoNamesLoader.clearSelection();
+    }
+
+    const container = document.getElementById("all_supabase_stored_inv_comp_indo_data_names_for_importing_data_div");
+    if (!container) return;
+
+    container.querySelectorAll('.order-indicator').forEach(indicator => indicator.remove());
+    container.querySelectorAll('h3').forEach(h3 => {
+        h3.style.backgroundColor = 'white';
+        h3.style.color = 'black';
+        h3.removeAttribute('data-order');
+        h3.style.position = '';
+    });
+}
+
 // Function to import content for selected name
 const inv_comp_indo_importContentForSelectedName = (clickedGoogleSheetDataName) => {
+
+    // The orange entries already exist in the table and cannot be queued a second time.
+    if (clickedGoogleSheetDataName.dataset.invCompAlreadyImported === 'true') return;
 
     playSoundEffect('click');
 
@@ -1093,13 +1263,15 @@ const inv_comp_indo_importContentForSelectedName = (clickedGoogleSheetDataName) 
         }
         clickedGoogleSheetDataName.removeAttribute('data-order');
 
-        // Update order numbers for remaining selected items
+        // Update order numbers for remaining selected items after the rows already in the table
+        const existingInvoiceCount = getInvCompIndoInvoiceRowCount();
         inv_comp_indo_selectionOrder.forEach((h3, idx) => {
+            const orderNumber = existingInvoiceCount + idx + 1;
             const indicator = h3.querySelector('.order-indicator');
             if (indicator) {
-                indicator.textContent = idx + 1;
+                indicator.textContent = orderNumber;
             }
-            h3.setAttribute('data-order', idx + 1);
+            h3.setAttribute('data-order', orderNumber);
         });
 
 
@@ -1129,7 +1301,7 @@ const inv_comp_indo_importContentForSelectedName = (clickedGoogleSheetDataName) 
         }
 
         // Add order indicator
-        const orderNumber = inv_comp_indo_selectionOrder.indexOf(clickedGoogleSheetDataName) + 1;
+        const orderNumber = getInvCompIndoInvoiceRowCount() + inv_comp_indo_selectionOrder.indexOf(clickedGoogleSheetDataName) + 1;
         clickedGoogleSheetDataName.setAttribute('data-order', orderNumber);
         clickedGoogleSheetDataName.style.position = 'relative';
 
@@ -1189,6 +1361,8 @@ const importMultipleSelectedInvCompIndoObjects = async () => {
 
         if (importedContent) {
             playSoundEffect('success');
+
+            const sourceNameKey = encodeURIComponent(h3.getAttribute('data-original-name') || '');
 
             // Parse the imported HTML content
             const tempDiv = document.createElement("div");
@@ -1264,7 +1438,7 @@ const importMultipleSelectedInvCompIndoObjects = async () => {
 
             // Build the row HTML
             rowsHTML += `
-                <div class="invoice_company_row_div_class">
+                <div class="invoice_company_row_div_class" data-inv-comp-source-name="${sourceNameKey}">
                     <div>
                         <p class="inv_tax_number_p_class">${invNumber}</p>
                     </div>
@@ -1295,17 +1469,18 @@ const importMultipleSelectedInvCompIndoObjects = async () => {
         }
     });
 
-    // Replace the content of the main table div
-    mainTableDiv.innerHTML = rowsHTML;
+    /* Keep the current invoice rows and payment layout. New rows sit directly above the first
+       payment row so the total row remains at the bottom and existing amounts are untouched. */
+    if (rowsHTML) {
+        const firstPaymentRow = mainTableDiv.querySelector('.last_invoice_company_row_div_class');
 
-    // Append the total row, the same row the payment options rebuild later on
-    const totalRow = buildInvTaxPaymentRowHTML("TOTAL", true);
-    mainTableDiv.innerHTML += totalRow;
-
-    // Ensure all .inv_rest_payment_or_deposit_number_p_class elements have '000' as initial value
-    document.querySelectorAll('.inv_rest_payment_or_deposit_number_p_class').forEach(el => {
-        el.innerText = '000';
-    });
+        if (firstPaymentRow) {
+            firstPaymentRow.insertAdjacentHTML('beforebegin', rowsHTML);
+        } else {
+            mainTableDiv.insertAdjacentHTML('beforeend', rowsHTML);
+            mainTableDiv.insertAdjacentHTML('beforeend', buildInvTaxPaymentRowHTML("TOTAL", true));
+        }
+    }
 
 
     // Attach event listeners to all editable number elements

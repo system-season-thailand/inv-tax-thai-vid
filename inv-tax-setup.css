@@ -224,6 +224,16 @@ body {
     font-size: 1.5rem;
 }
 
+.invoice_company_guest_label_span_class {
+    user-select: none;
+    cursor: default;
+}
+
+.invoice_company_guest_value_span_class {
+    cursor: text;
+    text-transform: uppercase;
+}
+
 .invoice_tax_number_div_class {
     display: flex;
 }

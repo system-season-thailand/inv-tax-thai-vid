@@ -164,6 +164,11 @@ const importContentForSelectedName = async (clickedGoogleSheetDataName) => {
         // Call the function to apply the duplicate elements functionality
         setupDuplicateOptions("duplicate_this_element_class", "invoice_company_row_div_class");
 
+        /* A saved invoice replaces the page markup, so restore its amount behaviour and
+           recalculate the visible automatic total immediately. */
+        attachInvNumberFormattingAndCalculation();
+        updateAutomaticTotalPrice();
+
 
 
 

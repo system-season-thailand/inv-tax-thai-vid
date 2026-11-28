@@ -172,6 +172,7 @@ const createInvNamesLoader = ({
     buildNameLabel = null,              // (name, content) => the text shown for a name
     cleanSearchText = (searchText) => searchText,
     isActive = () => true,              // False while another list is using the container
+    decorateNameElement = () => {},     // Applies state that depends on the current page
     getSupabaseClient = () => supabase
 }) => {
 
@@ -263,6 +264,7 @@ const createInvNamesLoader = ({
 
         names.forEach(name => {
             const nameElement = getNameElement(name);
+            decorateNameElement(nameElement, name);
             /* The shared search bar hides the names it filters out, so show it again */
             nameElement.style.display = '';
             namesFragment.appendChild(nameElement);

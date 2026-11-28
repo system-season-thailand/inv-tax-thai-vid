@@ -11,5 +11,6 @@ const invCompIndoNamesLoader = createInvNamesLoader({
     onNameClick: (clickedName) => inv_comp_indo_importContentForSelectedName(clickedName),
     /* Shown as "26__1584 Mr. Alsafran Fahad Ali", the same way the inv company app shows them */
     buildNameLabel: buildInvoiceNameLabelWithYear,
-    cleanSearchText: cleanInvoiceNameSearchText
+    cleanSearchText: cleanInvoiceNameSearchText,
+    decorateNameElement: (nameElement) => updateInvCompIndoExistingInvoiceHighlight(nameElement)
 });
