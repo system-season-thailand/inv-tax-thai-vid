@@ -1200,8 +1200,11 @@ function updateInvCompIndoExistingInvoiceHighlight(nameElement, existingKeys = g
 
     nameElement.dataset.invCompAlreadyImported = String(Boolean(isAlreadyImported));
     nameElement.setAttribute('aria-disabled', String(Boolean(isAlreadyImported)));
-    nameElement.style.backgroundColor = isAlreadyImported ? '#f57c00' : 'white';
-    nameElement.style.color = isAlreadyImported ? 'white' : 'black';
+    /* A name the user already picked keeps its green look when a search re-renders it,
+       otherwise it would turn white and be skipped by the import */
+    const isSelected = !isAlreadyImported && inv_comp_indo_selectionOrder.includes(nameElement);
+    nameElement.style.backgroundColor = isAlreadyImported ? '#f57c00' : (isSelected ? 'rgb(0, 155, 0)' : 'white');
+    nameElement.style.color = (isAlreadyImported || isSelected) ? 'white' : 'black';
     nameElement.style.cursor = isAlreadyImported ? 'not-allowed' : '';
     nameElement.style.pointerEvents = isAlreadyImported ? 'none' : '';
 }
@@ -1245,7 +1248,7 @@ const inv_comp_indo_importContentForSelectedName = (clickedGoogleSheetDataName) 
 
     playSoundEffect('click');
 
-    if (clickedGoogleSheetDataName.style.backgroundColor === 'rgb(0, 155, 0)') {
+    if (inv_comp_indo_selectionOrder.includes(clickedGoogleSheetDataName)) {
         // Deselect: change back to white
         clickedGoogleSheetDataName.style.backgroundColor = 'white';
         clickedGoogleSheetDataName.style.color = 'black';
@@ -1340,9 +1343,10 @@ const importMultipleSelectedInvCompIndoObjects = async () => {
     const mainTableDiv = document.getElementById("invoice_company_main_table_div_id");
     const container = document.getElementById("all_supabase_stored_inv_comp_indo_data_names_for_importing_data_div");
 
-    // Use the selection order instead of DOM order (a searched out name keeps its own style)
+    /* Use the selection order itself (not the green color), so every picked name is imported
+       even if a search re-rendered it; names already in the table are still left out */
     const selectedH3s = inv_comp_indo_selectionOrder.filter(h3 =>
-        h3.style.backgroundColor === "rgb(0, 155, 0)"
+        h3.dataset.invCompAlreadyImported !== 'true'
     );
 
     /* Show the loading before the reading and the rebuilding hold the page still */
@@ -1512,8 +1516,8 @@ const importMultipleSelectedInvCompIndoObjects = async () => {
     new_or_imported_inv_company_variable = 'imported_inv_company';
 
 
-    // Reset selection order after import
-    inv_comp_indo_selectionOrder = [];
+    // Reset selection order (and the order numbers shown on the names) after import
+    resetInvCompIndoImportSelection();
 
 
     hideOverlay();
