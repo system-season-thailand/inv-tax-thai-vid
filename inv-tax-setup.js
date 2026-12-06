@@ -115,17 +115,18 @@ function openPdfDownloadBox() {
 
         let pdfName = '';
 
-        // Get the span text inside the invoice_company_guest_name_div_class
-        const spanText = document.querySelector('.invoice_company_guest_name_div_class span')?.innerText || 'VID TRAVEL';
+        // Get the guest/company value, excluding the "GUEST BY:" label.
+        const guestName = document.querySelector('.invoice_company_guest_value_span_class')?.innerText.trim() || 'VID TRAVEL';
+        const revisionNumber = document.getElementById('current_used_rev_number_p_id').innerText.trim();
 
 
-        if (document.getElementById('current_used_rev_number_p_id').innerText !== '') {
+        if (revisionNumber !== '') {
             // Build PDF name
-            pdfName = `Inv Tax ${spanText}${document.getElementById('current_used_rev_number_p_id').innerText} Thailand For Inv ${allInvNumber}`;
+            pdfName = `Inv Tax ${guestName}${revisionNumber} Thailand For Inv ${allInvNumber}`;
 
         } else {
             // Build PDF name
-            pdfName = `Inv Tax ${spanText} Thailand For Inv ${allInvNumber}`;
+            pdfName = `Inv Tax ${guestName} Thailand For Inv ${allInvNumber}`;
         }
 
         // Set file name
